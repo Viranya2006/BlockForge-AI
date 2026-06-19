@@ -46,6 +46,13 @@ interface AppState {
   cameraMode: CameraMode;
   setCameraMode: (mode: CameraMode) => void;
 
+  // ── Analytics & Screenshot ──
+  apiTime: number;
+  voxelTime: number;
+  rawJsonPlan: string;
+  isScreenshotMode: boolean;
+  setScreenshotMode: (val: boolean) => void;
+
   // ── Actions ──
   reset: () => void;
 }
@@ -124,6 +131,7 @@ export const useStore = create<AppState>((set, get) => ({
       }
 
       const plan: BuildPlan = await response.json();
+      const analytics = (plan as any).analytics || { apiTime: 0, voxelTime: 0, rawJsonPlan: '{}' };
 
       set({
         buildPlan: plan,
@@ -133,6 +141,9 @@ export const useStore = create<AppState>((set, get) => ({
         totalBlocks: plan.blocks.length,
         blocksPlaced: 0,
         assemblyProgress: 0,
+        apiTime: analytics.apiTime,
+        voxelTime: analytics.voxelTime,
+        rawJsonPlan: analytics.rawJsonPlan,
       });
 
       // Brief pause then start assembly
@@ -165,6 +176,13 @@ export const useStore = create<AppState>((set, get) => ({
   cameraMode: 'orbit',
   setCameraMode: (mode) => set({ cameraMode: mode }),
 
+  // ── Analytics & Screenshot ──
+  apiTime: 0,
+  voxelTime: 0,
+  rawJsonPlan: '',
+  isScreenshotMode: false,
+  setScreenshotMode: (val) => set({ isScreenshotMode: val }),
+
   // ── Actions ──
   reset: () => set({
     phase: 'prompting',
@@ -179,5 +197,9 @@ export const useStore = create<AppState>((set, get) => ({
     totalBlocks: 0,
     isAssembling: false,
     cameraMode: 'orbit',
+    apiTime: 0,
+    voxelTime: 0,
+    rawJsonPlan: '',
+    isScreenshotMode: false,
   }),
 }));

@@ -192,7 +192,7 @@ export function GenerationOverlay() {
 }
 
 /* ─── Build HUD ─── */
-export function BuildHUD() {
+export function BuildHUD({ onToggleAnalytics }: { onToggleAnalytics: () => void }) {
   const { buildPlan, blocksPlaced, totalBlocks, setPhase, setIsAssembling, setCameraMode } = useStore();
   const progress = totalBlocks > 0 ? (blocksPlaced / totalBlocks) * 100 : 0;
 
@@ -207,24 +207,29 @@ export function BuildHUD() {
           </div>
         </div>
       </div>
-      <button
-        className="btn-ghost"
-        onClick={() => {
-          setIsAssembling(false);
-          setPhase('flythrough');
-          setCameraMode('flythrough');
-        }}
-        id="skip-assembly"
-      >
-        Skip →
-      </button>
+      <div style={{ display: 'flex', gap: 'var(--space-sm)', pointerEvents: 'auto' }}>
+        <button className="btn-ghost" onClick={onToggleAnalytics} title="Show Generation Vitals">
+          📊 Stats
+        </button>
+        <button
+          className="btn-ghost"
+          onClick={() => {
+            setIsAssembling(false);
+            setPhase('flythrough');
+            setCameraMode('flythrough');
+          }}
+          id="skip-assembly"
+        >
+          Skip →
+        </button>
+      </div>
     </div>
   );
 }
 
 /* ─── Explore HUD ─── */
-export function ExploreHUD() {
-  const { buildPlan, totalBlocks, reset } = useStore();
+export function ExploreHUD({ onToggleAnalytics }: { onToggleAnalytics: () => void }) {
+  const { buildPlan, totalBlocks, reset, setScreenshotMode } = useStore();
   const [showControls, setShowControls] = useState(true);
   const [screenshotFlash, setScreenshotFlash] = useState(false);
 
@@ -234,18 +239,27 @@ export function ExploreHUD() {
   }, []);
 
   const handleScreenshot = useCallback(() => {
+    // Hide UI overlays
+    setScreenshotMode(true);
     setScreenshotFlash(true);
-    setTimeout(() => setScreenshotFlash(false), 300);
 
-    // Capture the canvas
-    const canvas = document.querySelector('canvas');
-    if (canvas) {
-      const link = document.createElement('a');
-      link.download = `blockforge-${buildPlan?.name?.replace(/\s+/g, '-').toLowerCase() || 'build'}.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
-    }
-  }, [buildPlan]);
+    setTimeout(() => {
+      // Capture WebGL canvas
+      const canvas = document.querySelector('canvas');
+      if (canvas) {
+        const link = document.createElement('a');
+        link.download = `blockforge-${buildPlan?.name?.replace(/\s+/g, '-').toLowerCase() || 'build'}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+      }
+      setScreenshotFlash(false);
+
+      // Restore UI overlays after delay
+      setTimeout(() => {
+        setScreenshotMode(false);
+      }, 350);
+    }, 200);
+  }, [buildPlan, setScreenshotMode]);
 
   return (
     <div className="explore-hud" id="explore-hud">
@@ -253,10 +267,10 @@ export function ExploreHUD() {
       {screenshotFlash && (
         <div style={{
           position: 'absolute', inset: 0,
-          background: 'white', opacity: 0.5,
+          background: 'white', opacity: 0.8,
           animation: 'fadeIn 0.05s',
           pointerEvents: 'none',
-          zIndex: 5,
+          zIndex: 999,
         }} />
       )}
 
@@ -280,12 +294,86 @@ export function ExploreHUD() {
         </div>
 
         <div className="action-bar">
-          <button className="action-btn" onClick={handleScreenshot} title="Screenshot" id="btn-screenshot">
+          <button className="action-btn" onClick={onToggleAnalytics} title="Show Generation Vitals" id="btn-analytics">
+            📊
+          </button>
+          <button className="action-btn" onClick={handleScreenshot} title="Take Photo Render" id="btn-screenshot">
             📸
           </button>
           <button className="action-btn" onClick={reset} title="New Build" id="btn-new-build">
             🔄
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Collapsible Analytics Panel Component ─── */
+export function AnalyticsPanel({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+  const { buildPlan, apiTime, voxelTime, rawJsonPlan, totalBlocks } = useStore();
+  
+  if (!buildPlan) return null;
+
+  let structuresList = 'N/A';
+  try {
+    const layout = JSON.parse(rawJsonPlan);
+    if (layout.structures && Array.isArray(layout.structures)) {
+      const counts: Record<string, number> = {};
+      layout.structures.forEach((s: any) => {
+        counts[s.type] = (counts[s.type] || 0) + 1;
+      });
+      structuresList = Object.entries(counts)
+        .map(([type, count]) => `${count}x ${type}`)
+        .join(', ');
+    }
+  } catch (e) {}
+
+  return (
+    <div className={`analytics-panel glass-panel ${isOpen ? 'open' : 'closed'}`} id="analytics-panel">
+      <div className="analytics-header">
+        <h3>📊 Generation Analytics</h3>
+        <button className="btn-close-analytics" onClick={onClose}>✕</button>
+      </div>
+      <div className="analytics-body">
+        <div className="analytics-section">
+          <div className="analytics-section-title">Vitals</div>
+          <div className="analytics-grid">
+            <div className="analytics-card">
+              <span className="analytics-label">Block Count</span>
+              <span className="analytics-value gold">{totalBlocks.toLocaleString()}</span>
+            </div>
+            <div className="analytics-card">
+              <span className="analytics-label">Assembly</span>
+              <span className="analytics-value">{buildPlan.assemblyPattern}</span>
+            </div>
+          </div>
+        </div>
+        <div className="analytics-section">
+          <div className="analytics-section-title">Performance</div>
+          <div className="analytics-grid">
+            <div className="analytics-card">
+              <span className="analytics-label">Gemini API Time</span>
+              <span className="analytics-value">{apiTime}ms</span>
+            </div>
+            <div className="analytics-card">
+              <span className="analytics-label">Voxel Compile</span>
+              <span className="analytics-value">{voxelTime}ms</span>
+            </div>
+          </div>
+        </div>
+        <div className="analytics-section">
+          <div className="analytics-section-title">Structures Layout</div>
+          <div className="analytics-card" style={{ width: '100%' }}>
+            <span className="analytics-label">Detected Elements</span>
+            <span className="analytics-value" style={{ fontSize: '0.8rem' }}>{structuresList}</span>
+          </div>
+        </div>
+        <div className="analytics-section">
+          <div className="analytics-section-title">AI Layout Plan JSON</div>
+          <div className="analytics-json-container">
+            {rawJsonPlan}
+          </div>
         </div>
       </div>
     </div>
@@ -306,15 +394,30 @@ export function LoadingScreen({ progress = 0 }: { progress: number }) {
 
 /* ─── Main UI Overlay ─── */
 export default function UIOverlay() {
-  const phase = useStore((s) => s.phase);
+  const { phase, isScreenshotMode } = useStore();
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
+
+  // Close analytics panel when reset or phase changes
+  useEffect(() => {
+    setAnalyticsOpen(false);
+  }, [phase]);
+
+  const toggleAnalytics = useCallback(() => {
+    setAnalyticsOpen((prev) => !prev);
+  }, []);
 
   return (
-    <div className="ui-overlay" id="ui-overlay">
+    <div className={`ui-overlay screenshot-hide ${isScreenshotMode ? 'hidden' : ''}`} id="ui-overlay">
       {phase === 'landing' && <LandingHero />}
       {phase === 'prompting' && <PromptPanel />}
       {phase === 'generating' && <GenerationOverlay />}
-      {phase === 'assembling' && <BuildHUD />}
-      {phase === 'exploring' && <ExploreHUD />}
+      {phase === 'assembling' && <BuildHUD onToggleAnalytics={toggleAnalytics} />}
+      {phase === 'exploring' && <ExploreHUD onToggleAnalytics={toggleAnalytics} />}
+
+      {/* Analytics side panel */}
+      {(phase === 'assembling' || phase === 'exploring') && (
+        <AnalyticsPanel isOpen={analyticsOpen} onClose={() => setAnalyticsOpen(false)} />
+      )}
     </div>
   );
 }

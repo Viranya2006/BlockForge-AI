@@ -109,6 +109,17 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
     age: number; maxAge: number;
   }[]>([]);
 
+  // Find structure height center for particles burst
+  const heightCenter = useMemo(() => {
+    if (plan.blocks.length === 0) return 3;
+    let maxVal = -Infinity, minVal = Infinity;
+    plan.blocks.forEach((b) => {
+      if (b.y > maxVal) maxVal = b.y;
+      if (b.y < minVal) minVal = b.y;
+    });
+    return (maxVal + minVal) / 2;
+  }, [plan]);
+
   // Group blocks by type
   const blocksByType = useMemo(() => {
     const groups: Record<string, Block[]> = {};
@@ -130,7 +141,7 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
     return sorted;
   }, [plan]);
 
-  // Block index lookup: for each block, what's its index within its type group?
+  // Block index lookup
   const blockTypeIndex = useMemo(() => {
     const typeCounters: Record<string, number> = {};
     const lookup = new Map<string, number>();
@@ -143,7 +154,7 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
     return lookup;
   }, [sortedBlocks]);
 
-  // Set up instanced meshes — initially all hidden (scale 0)
+  // Set up instanced meshes — initially all hidden
   useEffect(() => {
     const dummy = new THREE.Matrix4();
     const zeroScale = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -158,10 +169,9 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
           block.y * BLOCK_SIZE,
           block.z * BLOCK_SIZE
         );
-        // Start hidden
         const hidden = zeroScale.clone().setPosition(
           block.x * BLOCK_SIZE,
-          block.y * BLOCK_SIZE + 15, // Start above
+          block.y * BLOCK_SIZE + 30, // Start high
           block.z * BLOCK_SIZE
         );
         mesh.setMatrixAt(i, hidden);
@@ -173,20 +183,18 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     });
 
-    // Reset animation state
     animStateRef.current = { startTime: 0, started: false, completed: false, revealedCount: 0, landedCount: 0 };
     activeParticles.current = [];
   }, [blocksByType]);
 
-  // Assembly animation frame loop
+  // Assembly animation loop
   useFrame((state, delta) => {
     const anim = animStateRef.current;
     const elapsed = anim.started ? state.clock.elapsedTime - anim.startTime : 0;
     const totalBlocks = sortedBlocks.length;
-    const duration = Math.max(6, Math.min(15, totalBlocks / 200)); // 6-15 seconds based on block count
+    const duration = Math.max(5, Math.min(12, totalBlocks / 250)); // 5-12 seconds
     const t = anim.started ? Math.min(elapsed / duration, 1) : 0;
 
-    // Handle pre-assembled state for landing & prompting phases
     const showAssembled = phase === 'landing' || phase === 'prompting';
     if (showAssembled && !anim.completed) {
       const dummy = new THREE.Matrix4();
@@ -228,15 +236,12 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
         anim.startTime = state.clock.elapsedTime;
       }
 
-      // Custom easing: slow start, fast middle, slow end
-      // y = 3t² - 2t³ (smoothstep)
       const eased = t * t * (3 - 2 * t);
       const targetRevealed = Math.floor(eased * totalBlocks);
 
-      // Reveal blocks up to targetRevealed
       const dummy = new THREE.Matrix4();
 
-      for (let i = anim.revealedCount; i < targetRevealed && i < totalBlocks; i++) {
+      for (let i = 0; i < totalBlocks; i++) {
         const block = sortedBlocks[i];
         const mesh = meshRefs.current.get(block.type);
         if (!mesh) continue;
@@ -245,47 +250,101 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
         const typeIdx = blockTypeIndex.get(key);
         if (typeIdx === undefined) continue;
 
-        // Animate to final position
         const finalX = block.x * BLOCK_SIZE;
         const finalY = block.y * BLOCK_SIZE;
         const finalZ = block.z * BLOCK_SIZE;
 
-        // Slight overshoot then settle
-        const blockT = Math.min((elapsed - (i / totalBlocks) * duration) * 4, 1);
-        const bounce = blockT >= 1 ? 1 : 1 - Math.pow(1 - blockT, 3) * (1 + 2.5 * Math.max(0, 1 - blockT));
+        const blockStartTime = (i / totalBlocks) * duration;
+        if (elapsed < blockStartTime) {
+          dummy.makeScale(0, 0, 0);
+          dummy.setPosition(finalX, finalY + 30, finalZ);
+          mesh.setMatrixAt(typeIdx, dummy);
+          continue;
+        }
 
-        const scale = Math.min(bounce * 1.05, 1);
-        const yOffset = (1 - bounce) * 8;
+        // Animation progress: 0.0 (falling starts) to 1.25 (settled)
+        const blockT = Math.min(Math.max(0, (elapsed - blockStartTime) * 4.5), 1.25);
 
-        dummy.makeScale(scale, scale, scale);
+        let scaleX = 1;
+        let scaleY = 1;
+        let scaleZ = 1;
+        let yOffset = 0;
+
+        if (blockT < 0.8) {
+          // Falling phase
+          const normFall = blockT / 0.8;
+          const fallEase = normFall * normFall * normFall; // accelerate down
+          yOffset = (1 - fallEase) * 30;
+
+          // Stretch along Y, squash X/Z
+          scaleY = 1.0 + fallEase * 0.45;
+          scaleX = scaleZ = Math.max(0.1, 1.0 - fallEase * 0.2);
+
+          // Golden spark trail
+          if (Math.random() > 0.88) {
+            activeParticles.current.push({
+              x: finalX + (Math.random() - 0.5) * 0.3,
+              y: finalY + yOffset + 0.3,
+              z: finalZ + (Math.random() - 0.5) * 0.3,
+              vx: (Math.random() - 0.5) * 0.4,
+              vy: -0.8 - Math.random() * 0.8,
+              vz: (Math.random() - 0.5) * 0.4,
+              r: 1.0,
+              g: 0.8 + Math.random() * 0.15,
+              b: 0.2,
+              age: 0,
+              maxAge: 0.25 + Math.random() * 0.15,
+            });
+          }
+        } else if (blockT < 1.0) {
+          // Impact squash phase
+          const normImpact = (blockT - 0.8) / 0.2;
+          yOffset = 0;
+
+          // Squash along Y, expand X/Z
+          const easeSquash = Math.sin(normImpact * Math.PI);
+          scaleY = 1.0 + (1 - normImpact) * 0.45 - easeSquash * 0.5;
+          scaleX = scaleZ = 1.0 - (1 - normImpact) * 0.2 + easeSquash * 0.28;
+        } else {
+          // Damped bounce settle
+          const normSettle = (blockT - 1.0) / 0.25;
+          yOffset = 0;
+
+          const wave = Math.sin(normSettle * Math.PI * 2) * Math.exp(-normSettle * 3.5);
+          scaleY = 1.0 + wave * 0.18;
+          scaleX = scaleZ = 1.0 - wave * 0.09;
+        }
+
+        dummy.makeScale(scaleX, scaleY, scaleZ);
         dummy.setPosition(finalX, finalY + yOffset, finalZ);
         mesh.setMatrixAt(typeIdx, dummy);
       }
 
-      // Trigger impact particles for blocks that have landed
+      // Impact particles trigger
       for (let i = anim.landedCount; i < targetRevealed && i < totalBlocks; i++) {
         const block = sortedBlocks[i];
-        const blockT = (elapsed - (i / totalBlocks) * duration) * 4;
-        if (blockT >= 1) {
-          // Spawn impact particles
+        const blockStartTime = (i / totalBlocks) * duration;
+        const blockT = (elapsed - blockStartTime) * 4.5;
+
+        if (blockT >= 0.8) {
           const info = getBlockInfo(block.type);
           const color = new THREE.Color(info.color);
           const pCount = 5;
           for (let p = 0; p < pCount; p++) {
             const theta = Math.random() * Math.PI * 2;
-            const speed = Math.random() * 1.8 + 0.6;
+            const speed = Math.random() * 1.5 + 0.5;
             activeParticles.current.push({
               x: block.x * BLOCK_SIZE,
               y: block.y * BLOCK_SIZE + 0.4,
               z: block.z * BLOCK_SIZE,
-              vx: Math.cos(theta) * speed * 0.7,
-              vy: (Math.random() * 1.8 + 0.6) * speed * 0.7,
-              vz: Math.sin(theta) * speed * 0.7,
+              vx: Math.cos(theta) * speed,
+              vy: (Math.random() * 2.0 + 0.8) * speed,
+              vz: Math.sin(theta) * speed,
               r: color.r,
               g: color.g,
               b: color.b,
               age: 0,
-              maxAge: Math.random() * 0.35 + 0.2,
+              maxAge: Math.random() * 0.3 + 0.2,
             });
           }
           anim.landedCount = i + 1;
@@ -294,7 +353,6 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
         }
       }
 
-      // Update all dirty meshes
       meshRefs.current.forEach((mesh) => {
         mesh.instanceMatrix.needsUpdate = true;
       });
@@ -303,11 +361,9 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
       setBlocksPlaced(targetRevealed);
       setAssemblyProgress(t);
 
-      // Assembly complete
       if (t >= 1 && !anim.completed) {
         anim.completed = true;
 
-        // Ensure all blocks at final position
         Object.entries(blocksByType).forEach(([type, blocks]) => {
           const mesh = meshRefs.current.get(type);
           if (!mesh) return;
@@ -323,17 +379,38 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
           mesh.instanceMatrix.needsUpdate = true;
         });
 
+        // Trigger golden radial completion explosion
+        const cx = 0;
+        const cy = heightCenter;
+        const cz = 0;
+        for (let p = 0; p < 200; p++) {
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos((Math.random() * 2) - 1);
+          const speed = Math.random() * 5.0 + 2.5;
+          activeParticles.current.push({
+            x: cx,
+            y: cy,
+            z: cz,
+            vx: Math.sin(phi) * Math.cos(theta) * speed,
+            vy: Math.sin(phi) * Math.sin(theta) * speed + 2.0,
+            vz: Math.cos(phi) * speed,
+            r: 1.0,
+            g: 0.8 + Math.random() * 0.18,
+            b: 0.15 + Math.random() * 0.1,
+            age: 0,
+            maxAge: 0.8 + Math.random() * 0.8,
+          });
+        }
+
         setIsAssembling(false);
 
-        // Transition to flythrough
         setTimeout(() => {
           setPhase('flythrough');
           setCameraMode('flythrough');
-        }, 1000);
+        }, 1200);
       }
     }
 
-    // Update active particles (even if completed/not assembling, to let them fade out)
     const deltaSeconds = Math.min(delta, 0.1);
     const particles = activeParticles.current;
     const gravity = 9.8;
@@ -352,7 +429,7 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
 
     const particleGeo = particleGeoRef.current;
     if (particleGeo) {
-      const maxRenderParticles = 400;
+      const maxRenderParticles = 600;
       const positions = new Float32Array(maxRenderParticles * 3);
       const colors = new Float32Array(maxRenderParticles * 3);
 
@@ -410,14 +487,13 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
         );
       })}
 
-      {/* Assembly impact particles */}
       <points>
         <bufferGeometry ref={particleGeoRef} />
         <pointsMaterial
-          size={0.15}
+          size={0.16}
           vertexColors
           transparent
-          opacity={0.8}
+          opacity={0.9}
           sizeAttenuation
           depthWrite={false}
         />
@@ -530,6 +606,7 @@ function CameraController() {
   const { camera } = useThree();
   const orbitRef = useRef<any>(null);
   const pointerLockRef = useRef<any>(null);
+
   const flythroughRef = useRef({
     active: false,
     startTime: 0,
@@ -539,6 +616,44 @@ function CameraController() {
   const moveRef = useRef({ forward: false, backward: false, left: false, right: false, jump: false });
   const velocityRef = useRef(new THREE.Vector3());
   const verticalVelocityRef = useRef(0);
+
+  const prevPhaseRef = useRef(phase);
+  const transitionRef = useRef<{
+    active: boolean;
+    elapsed: number;
+    duration: number;
+    startPos: THREE.Vector3;
+    endPos: THREE.Vector3;
+    startLook: THREE.Vector3;
+    endLook: THREE.Vector3;
+  } | null>(null);
+
+  // Trigger camera transitions on phase changes
+  useEffect(() => {
+    const prev = prevPhaseRef.current;
+    prevPhaseRef.current = phase;
+
+    if (prev === 'assembling' && phase === 'flythrough' && buildPlan && buildPlan.cameraWaypoints.length > 0) {
+      // Transition from orbiting camera position to first waypoint
+      const startPos = camera.position.clone();
+      const startLook = new THREE.Vector3(0, 4, 0);
+
+      const firstWp = buildPlan.cameraWaypoints[0];
+      const endPos = new THREE.Vector3(...firstWp.position);
+      const endLook = new THREE.Vector3(...firstWp.target);
+
+      transitionRef.current = {
+        active: true,
+        elapsed: 0,
+        duration: 1.2, // 1.2 seconds slide
+        startPos,
+        endPos,
+        startLook,
+        endLook,
+      };
+      setCameraMode('transition');
+    }
+  }, [phase, buildPlan, camera, setCameraMode]);
 
   // Start flythrough when phase changes
   useEffect(() => {
@@ -585,8 +700,32 @@ function CameraController() {
   }, [phase]);
 
   useFrame((state, delta) => {
+    // ─── Camera Transition Mode ───
+    if (cameraMode === 'transition' && transitionRef.current?.active) {
+      const trans = transitionRef.current;
+      trans.elapsed += delta;
+      const t = Math.min(trans.elapsed / trans.duration, 1);
+      const tSmooth = t * t * (3 - 2 * t); // smoothstep
+
+      camera.position.lerpVectors(trans.startPos, trans.endPos, tSmooth);
+      const look = new THREE.Vector3().lerpVectors(trans.startLook, trans.endLook, tSmooth);
+      camera.lookAt(look);
+
+      if (t >= 1) {
+        trans.active = false;
+        if (phase === 'exploring') {
+          setCameraMode('fps');
+        } else {
+          setCameraMode('flythrough');
+          // Start flythrough timeline exactly now
+          flythroughRef.current.startTime = state.clock.elapsedTime;
+        }
+      }
+      return;
+    }
+
     // ─── Flythrough Mode ───
-    if (phase === 'flythrough' && flythroughRef.current.active) {
+    if (phase === 'flythrough' && flythroughRef.current.active && cameraMode === 'flythrough') {
       const ft = flythroughRef.current;
       if (ft.startTime < 0) ft.startTime = state.clock.elapsedTime;
 
@@ -595,15 +734,31 @@ function CameraController() {
 
       if (t >= 1) {
         ft.active = false;
-        // Spawn on ground facing center
+
+        // Transition from last waypoint down to ground spawn
         const spawnX = 14;
         const spawnZ = 14;
         const spawnY = getGroundHeightAt(spawnX, spawnZ, buildPlan) + 1.62;
-        camera.position.set(spawnX, spawnY, spawnZ);
-        camera.lookAt(new THREE.Vector3(0, 3, 0));
 
+        const startPos = camera.position.clone();
+        const lastWp = ft.waypoints[ft.waypoints.length - 1];
+        const startLook = new THREE.Vector3(...lastWp.target);
+
+        const endPos = new THREE.Vector3(spawnX, spawnY, spawnZ);
+        const endLook = new THREE.Vector3(0, 3, 0);
+
+        transitionRef.current = {
+          active: true,
+          elapsed: 0,
+          duration: 1.0, // 1s smooth descend
+          startPos,
+          endPos,
+          startLook,
+          endLook,
+        };
+
+        setCameraMode('transition');
         setPhase('exploring');
-        setCameraMode('fps');
         return;
       }
 
@@ -621,27 +776,27 @@ function CameraController() {
       const wp = ft.waypoints[segIdx];
       const nextWp = ft.waypoints[Math.min(segIdx + 1, ft.waypoints.length - 1)];
       const segT = (elapsed - accum) / wp.duration;
-      const smoothT = segT * segT * (3 - 2 * segT); // smoothstep
+      const MathT = segT * segT * (3 - 2 * segT); // smoothstep
 
       // Interpolate position
       camera.position.lerpVectors(
         new THREE.Vector3(...wp.position),
         new THREE.Vector3(...nextWp.position),
-        smoothT
+        MathT
       );
 
       // Look at interpolated target
       const target = new THREE.Vector3().lerpVectors(
         new THREE.Vector3(...wp.target),
         new THREE.Vector3(...nextWp.target),
-        smoothT
+        MathT
       );
       camera.lookAt(target);
       return;
     }
 
     // ─── FPS Mode ───
-    if (phase === 'exploring' && pointerLockRef.current?.isLocked) {
+    if (phase === 'exploring' && pointerLockRef.current?.isLocked && cameraMode === 'fps') {
       const speed = 7;
       const jumpStrength = 5.5;
       const gravity = 16.0;
@@ -716,7 +871,7 @@ function CameraController() {
   return (
     <>
       {/* Orbit mode for landing / prompting */}
-      {(phase === 'landing' || phase === 'prompting' || phase === 'generating' || phase === 'assembling') && (
+      {(phase === 'landing' || phase === 'prompting' || phase === 'generating' || phase === 'assembling') && cameraMode !== 'transition' && (
         <OrbitControls
           ref={orbitRef}
           autoRotate
@@ -730,7 +885,7 @@ function CameraController() {
       )}
 
       {/* Pointer lock for exploration */}
-      {phase === 'exploring' && (
+      {phase === 'exploring' && cameraMode === 'fps' && (
         <PointerLockControls ref={pointerLockRef} />
       )}
     </>
@@ -813,6 +968,7 @@ export default function Scene3D() {
           antialias: true,
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.1,
+          preserveDrawingBuffer: true,
         }}
         dpr={[1, 1.5]}
       >

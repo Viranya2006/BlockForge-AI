@@ -221,6 +221,8 @@ function getLocalLayout(prompt: string, style: string, size: string): GeminiLayo
 }
 
 export async function POST(request: NextRequest) {
+  const tStart = performance.now();
+  let tApiEnd = tStart;
   let prompt = '';
   let style = 'classic';
   let size = 'medium';
@@ -285,6 +287,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    tApiEnd = performance.now();
+
     // Build the final voxel plan using the procedural compiler
     if (!layoutPlan) {
       layoutPlan = getLocalLayout(prompt, style, size);
@@ -292,6 +296,17 @@ export async function POST(request: NextRequest) {
     }
 
     const plan = buildVoxelWorld(layoutPlan);
+    const tVoxelEnd = performance.now();
+
+    const apiTime = tApiEnd - tStart;
+    const voxelTime = tVoxelEnd - tApiEnd;
+
+    // Attach timing analytics to plan
+    (plan as any).analytics = {
+      apiTime: Math.round(apiTime),
+      voxelTime: Math.round(voxelTime),
+      rawJsonPlan: JSON.stringify(layoutPlan, null, 2),
+    };
 
     // Write real-time debug report GENERATION_DEBUG.md in workspace root
     try {
@@ -325,6 +340,8 @@ ${JSON.stringify(layoutPlan, null, 2)}
 - **Calculated Bounding Box**: ${plan.dimensions.width}x${plan.dimensions.height}x${plan.dimensions.depth}
 - **Assembly Pattern**: ${plan.assemblyPattern}
 - **Voxel Palette**: ${plan.palette.join(', ')}
+- **API Call Time**: ${Math.round(apiTime)}ms
+- **Voxel Compile Time**: ${Math.round(voxelTime)}ms
 
 ### World Generation Flow
 1. **User Request**: User sends \`${prompt}\` from web UI.
