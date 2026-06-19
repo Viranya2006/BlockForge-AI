@@ -490,6 +490,40 @@ function AmbientParticles() {
   );
 }
 
+/* ─── Ground Height Helper ─── */
+const getGroundHeightAt = (x: number, z: number, plan: BuildPlan | null) => {
+  const blockX = Math.round(x);
+  const blockZ = Math.round(z);
+
+  // Start with terrain height
+  let maxY = Math.floor(
+    Math.sin(blockX * 0.3) * Math.cos(blockZ * 0.3) * TERRAIN_HEIGHT_VARIATION +
+    Math.sin(blockX * 0.1 + blockZ * 0.15) * 0.5
+  );
+
+  // Check if any build block is under the user
+  if (plan) {
+    plan.blocks.forEach((block) => {
+      if (block.x === blockX && block.z === blockZ) {
+        if (block.y > maxY) {
+          // If the block is solid (not water/lava/vine/glass)
+          if (
+            block.type !== 'water' &&
+            block.type !== 'lava' &&
+            block.type !== 'vine' &&
+            block.type !== 'glass' &&
+            !block.type.startsWith('stained_glass')
+          ) {
+            maxY = block.y;
+          }
+        }
+      }
+    });
+  }
+
+  return maxY + 0.5; // top surface of block
+};
+
 /* ─── Camera Controller ─── */
 function CameraController() {
   const { phase, cameraMode, buildPlan, setCameraMode, setPhase } = useStore();
@@ -502,8 +536,9 @@ function CameraController() {
     waypoints: [] as CameraWaypoint[],
     totalDuration: 0,
   });
-  const moveRef = useRef({ forward: false, backward: false, left: false, right: false });
+  const moveRef = useRef({ forward: false, backward: false, left: false, right: false, jump: false });
   const velocityRef = useRef(new THREE.Vector3());
+  const verticalVelocityRef = useRef(0);
 
   // Start flythrough when phase changes
   useEffect(() => {
@@ -528,6 +563,7 @@ function CameraController() {
         case 'KeyS': moveRef.current.backward = true; break;
         case 'KeyA': moveRef.current.left = true; break;
         case 'KeyD': moveRef.current.right = true; break;
+        case 'Space': moveRef.current.jump = true; break;
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -536,6 +572,7 @@ function CameraController() {
         case 'KeyS': moveRef.current.backward = false; break;
         case 'KeyA': moveRef.current.left = false; break;
         case 'KeyD': moveRef.current.right = false; break;
+        case 'Space': moveRef.current.jump = false; break;
       }
     };
 
@@ -558,7 +595,13 @@ function CameraController() {
 
       if (t >= 1) {
         ft.active = false;
-        // Move to explore
+        // Spawn on ground facing center
+        const spawnX = 14;
+        const spawnZ = 14;
+        const spawnY = getGroundHeightAt(spawnX, spawnZ, buildPlan) + 1.62;
+        camera.position.set(spawnX, spawnY, spawnZ);
+        camera.lookAt(new THREE.Vector3(0, 3, 0));
+
         setPhase('exploring');
         setCameraMode('fps');
         return;
@@ -599,7 +642,11 @@ function CameraController() {
 
     // ─── FPS Mode ───
     if (phase === 'exploring' && pointerLockRef.current?.isLocked) {
-      const speed = 8;
+      const speed = 7;
+      const jumpStrength = 5.5;
+      const gravity = 16.0;
+      const eyeHeight = 1.62;
+
       const move = moveRef.current;
       const direction = new THREE.Vector3();
 
@@ -616,9 +663,32 @@ function CameraController() {
       if (move.right) velocityRef.current.add(right);
       if (move.left) velocityRef.current.sub(right);
 
+      // Horizontal movement
       if (velocityRef.current.length() > 0) {
         velocityRef.current.normalize().multiplyScalar(speed * delta);
         camera.position.add(velocityRef.current);
+      }
+
+      // Vertical movement (gravity + jumping)
+      const currentGroundY = getGroundHeightAt(camera.position.x, camera.position.z, buildPlan);
+      const isGrounded = camera.position.y <= currentGroundY + eyeHeight + 0.05;
+
+      if (isGrounded) {
+        verticalVelocityRef.current = 0;
+        camera.position.y = currentGroundY + eyeHeight;
+        
+        if (move.jump) {
+          verticalVelocityRef.current = jumpStrength;
+        }
+      } else {
+        verticalVelocityRef.current -= gravity * delta;
+        camera.position.y += verticalVelocityRef.current * delta;
+
+        // Prevent falling through ground
+        if (camera.position.y < currentGroundY + eyeHeight) {
+          camera.position.y = currentGroundY + eyeHeight;
+          verticalVelocityRef.current = 0;
+        }
       }
     }
   });
@@ -628,13 +698,20 @@ function CameraController() {
     const handleClick = () => {
       if (phase === 'flythrough') {
         flythroughRef.current.active = false;
+        
+        const spawnX = 14;
+        const spawnZ = 14;
+        const spawnY = getGroundHeightAt(spawnX, spawnZ, buildPlan) + 1.62;
+        camera.position.set(spawnX, spawnY, spawnZ);
+        camera.lookAt(new THREE.Vector3(0, 3, 0));
+
         setPhase('exploring');
         setCameraMode('fps');
       }
     };
     window.addEventListener('click', handleClick);
     return () => window.removeEventListener('click', handleClick);
-  }, [phase, setPhase, setCameraMode]);
+  }, [phase, setPhase, setCameraMode, buildPlan, camera]);
 
   return (
     <>
