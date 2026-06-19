@@ -82,7 +82,7 @@ function Terrain() {
   return (
     <instancedMesh ref={meshRef} args={[undefined, undefined, count]} receiveShadow>
       <boxGeometry args={[BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE]} />
-      <meshStandardMaterial vertexColors roughness={0.9} metalness={0} />
+      <meshStandardMaterial roughness={0.9} metalness={0} />
     </instancedMesh>
   );
 }
@@ -92,12 +92,22 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
   const { phase, setBlocksPlaced, setAssemblyProgress, setPhase, setIsAssembling, setCameraMode } = useStore();
   const groupRef = useRef<THREE.Group>(null);
   const meshRefs = useRef<Map<string, THREE.InstancedMesh>>(new Map());
+  const particleGeoRef = useRef<THREE.BufferGeometry>(null);
+
   const animStateRef = useRef({
     startTime: 0,
     started: false,
     completed: false,
     revealedCount: 0,
+    landedCount: 0,
   });
+
+  const activeParticles = useRef<{
+    x: number; y: number; z: number;
+    vx: number; vy: number; vz: number;
+    r: number; g: number; b: number;
+    age: number; maxAge: number;
+  }[]>([]);
 
   // Group blocks by type
   const blocksByType = useMemo(() => {
@@ -164,83 +174,31 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
     });
 
     // Reset animation state
-    animStateRef.current = { startTime: 0, started: false, completed: false, revealedCount: 0 };
+    animStateRef.current = { startTime: 0, started: false, completed: false, revealedCount: 0, landedCount: 0 };
+    activeParticles.current = [];
   }, [blocksByType]);
 
   // Assembly animation frame loop
-  useFrame((state) => {
-    if (phase !== 'assembling') return;
-
+  useFrame((state, delta) => {
     const anim = animStateRef.current;
-    if (anim.completed) return;
-
-    if (!anim.started) {
-      anim.started = true;
-      anim.startTime = state.clock.elapsedTime;
-    }
-
-    const elapsed = state.clock.elapsedTime - anim.startTime;
+    const elapsed = anim.started ? state.clock.elapsedTime - anim.startTime : 0;
     const totalBlocks = sortedBlocks.length;
-
-    // Assembly speed curve: slow → fast → slow
-    // Use an easing function that starts slow, accelerates, then slows down
     const duration = Math.max(6, Math.min(15, totalBlocks / 200)); // 6-15 seconds based on block count
-    const t = Math.min(elapsed / duration, 1);
+    const t = anim.started ? Math.min(elapsed / duration, 1) : 0;
 
-    // Custom easing: slow start, fast middle, slow end
-    // y = 3t² - 2t³ (smoothstep)
-    const eased = t * t * (3 - 2 * t);
-    const targetRevealed = Math.floor(eased * totalBlocks);
+    // Handle pre-assembled state for landing & prompting phases
+    const showAssembled = phase === 'landing' || phase === 'prompting';
+    if (showAssembled && !anim.completed) {
+      const dummy = new THREE.Matrix4();
+      let allFound = true;
 
-    // Reveal blocks up to targetRevealed
-    const dummy = new THREE.Matrix4();
-    const tempPos = new THREE.Vector3();
-    const tempScale = new THREE.Vector3();
-    const tempQuat = new THREE.Quaternion();
-
-    for (let i = anim.revealedCount; i < targetRevealed && i < totalBlocks; i++) {
-      const block = sortedBlocks[i];
-      const mesh = meshRefs.current.get(block.type);
-      if (!mesh) continue;
-
-      const key = `${block.x},${block.y},${block.z}`;
-      const typeIdx = blockTypeIndex.get(key);
-      if (typeIdx === undefined) continue;
-
-      // Animate to final position
-      const finalX = block.x * BLOCK_SIZE;
-      const finalY = block.y * BLOCK_SIZE;
-      const finalZ = block.z * BLOCK_SIZE;
-
-      // Slight overshoot then settle
-      const blockT = Math.min((elapsed - (i / totalBlocks) * duration) * 4, 1);
-      const bounce = blockT >= 1 ? 1 : 1 - Math.pow(1 - blockT, 3) * (1 + 2.5 * Math.max(0, 1 - blockT));
-
-      const scale = Math.min(bounce * 1.05, 1);
-      const yOffset = (1 - bounce) * 8;
-
-      dummy.makeScale(scale, scale, scale);
-      dummy.setPosition(finalX, finalY + yOffset, finalZ);
-      mesh.setMatrixAt(typeIdx, dummy);
-    }
-
-    // Update all dirty meshes
-    meshRefs.current.forEach((mesh) => {
-      mesh.instanceMatrix.needsUpdate = true;
-    });
-
-    anim.revealedCount = targetRevealed;
-    setBlocksPlaced(targetRevealed);
-    setAssemblyProgress(t);
-
-    // Assembly complete
-    if (t >= 1 && !anim.completed) {
-      anim.completed = true;
-
-      // Ensure all blocks at final position
       Object.entries(blocksByType).forEach(([type, blocks]) => {
         const mesh = meshRefs.current.get(type);
-        if (!mesh) return;
+        if (!mesh) {
+          allFound = false;
+          return;
+        }
+
         blocks.forEach((block, i) => {
           dummy.identity();
           dummy.setPosition(
@@ -251,15 +209,181 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
           mesh.setMatrixAt(i, dummy);
         });
         mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       });
 
-      setIsAssembling(false);
+      if (allFound && Object.keys(blocksByType).length > 0) {
+        anim.completed = true;
+        anim.started = true;
+        anim.revealedCount = totalBlocks;
+        anim.landedCount = totalBlocks;
+        setBlocksPlaced(totalBlocks);
+        setAssemblyProgress(1.0);
+      }
+    }
 
-      // Transition to flythrough
-      setTimeout(() => {
-        setPhase('flythrough');
-        setCameraMode('flythrough');
-      }, 1000);
+    if (phase === 'assembling' && !anim.completed) {
+      if (!anim.started) {
+        anim.started = true;
+        anim.startTime = state.clock.elapsedTime;
+      }
+
+      // Custom easing: slow start, fast middle, slow end
+      // y = 3t² - 2t³ (smoothstep)
+      const eased = t * t * (3 - 2 * t);
+      const targetRevealed = Math.floor(eased * totalBlocks);
+
+      // Reveal blocks up to targetRevealed
+      const dummy = new THREE.Matrix4();
+
+      for (let i = anim.revealedCount; i < targetRevealed && i < totalBlocks; i++) {
+        const block = sortedBlocks[i];
+        const mesh = meshRefs.current.get(block.type);
+        if (!mesh) continue;
+
+        const key = `${block.x},${block.y},${block.z}`;
+        const typeIdx = blockTypeIndex.get(key);
+        if (typeIdx === undefined) continue;
+
+        // Animate to final position
+        const finalX = block.x * BLOCK_SIZE;
+        const finalY = block.y * BLOCK_SIZE;
+        const finalZ = block.z * BLOCK_SIZE;
+
+        // Slight overshoot then settle
+        const blockT = Math.min((elapsed - (i / totalBlocks) * duration) * 4, 1);
+        const bounce = blockT >= 1 ? 1 : 1 - Math.pow(1 - blockT, 3) * (1 + 2.5 * Math.max(0, 1 - blockT));
+
+        const scale = Math.min(bounce * 1.05, 1);
+        const yOffset = (1 - bounce) * 8;
+
+        dummy.makeScale(scale, scale, scale);
+        dummy.setPosition(finalX, finalY + yOffset, finalZ);
+        mesh.setMatrixAt(typeIdx, dummy);
+      }
+
+      // Trigger impact particles for blocks that have landed
+      for (let i = anim.landedCount; i < targetRevealed && i < totalBlocks; i++) {
+        const block = sortedBlocks[i];
+        const blockT = (elapsed - (i / totalBlocks) * duration) * 4;
+        if (blockT >= 1) {
+          // Spawn impact particles
+          const info = getBlockInfo(block.type);
+          const color = new THREE.Color(info.color);
+          const pCount = 5;
+          for (let p = 0; p < pCount; p++) {
+            const theta = Math.random() * Math.PI * 2;
+            const speed = Math.random() * 1.8 + 0.6;
+            activeParticles.current.push({
+              x: block.x * BLOCK_SIZE,
+              y: block.y * BLOCK_SIZE + 0.4,
+              z: block.z * BLOCK_SIZE,
+              vx: Math.cos(theta) * speed * 0.7,
+              vy: (Math.random() * 1.8 + 0.6) * speed * 0.7,
+              vz: Math.sin(theta) * speed * 0.7,
+              r: color.r,
+              g: color.g,
+              b: color.b,
+              age: 0,
+              maxAge: Math.random() * 0.35 + 0.2,
+            });
+          }
+          anim.landedCount = i + 1;
+        } else {
+          break;
+        }
+      }
+
+      // Update all dirty meshes
+      meshRefs.current.forEach((mesh) => {
+        mesh.instanceMatrix.needsUpdate = true;
+      });
+
+      anim.revealedCount = targetRevealed;
+      setBlocksPlaced(targetRevealed);
+      setAssemblyProgress(t);
+
+      // Assembly complete
+      if (t >= 1 && !anim.completed) {
+        anim.completed = true;
+
+        // Ensure all blocks at final position
+        Object.entries(blocksByType).forEach(([type, blocks]) => {
+          const mesh = meshRefs.current.get(type);
+          if (!mesh) return;
+          blocks.forEach((block, i) => {
+            dummy.identity();
+            dummy.setPosition(
+              block.x * BLOCK_SIZE,
+              block.y * BLOCK_SIZE,
+              block.z * BLOCK_SIZE
+            );
+            mesh.setMatrixAt(i, dummy);
+          });
+          mesh.instanceMatrix.needsUpdate = true;
+        });
+
+        setIsAssembling(false);
+
+        // Transition to flythrough
+        setTimeout(() => {
+          setPhase('flythrough');
+          setCameraMode('flythrough');
+        }, 1000);
+      }
+    }
+
+    // Update active particles (even if completed/not assembling, to let them fade out)
+    const deltaSeconds = Math.min(delta, 0.1);
+    const particles = activeParticles.current;
+    const gravity = 9.8;
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.age += deltaSeconds;
+      if (p.age >= p.maxAge) {
+        particles.splice(i, 1);
+        continue;
+      }
+      p.vy -= gravity * deltaSeconds;
+      p.x += p.vx * deltaSeconds;
+      p.y += p.vy * deltaSeconds;
+      p.z += p.vz * deltaSeconds;
+    }
+
+    const particleGeo = particleGeoRef.current;
+    if (particleGeo) {
+      const maxRenderParticles = 400;
+      const positions = new Float32Array(maxRenderParticles * 3);
+      const colors = new Float32Array(maxRenderParticles * 3);
+
+      for (let i = 0; i < maxRenderParticles; i++) {
+        if (i < particles.length) {
+          const p = particles[i];
+          positions[i * 3] = p.x;
+          positions[i * 3 + 1] = p.y;
+          positions[i * 3 + 2] = p.z;
+          colors[i * 3] = p.r;
+          colors[i * 3 + 1] = p.g;
+          colors[i * 3 + 2] = p.b;
+        } else {
+          positions[i * 3 + 1] = -9999;
+        }
+      }
+
+      let posAttr = particleGeo.getAttribute('position') as THREE.BufferAttribute;
+      let colAttr = particleGeo.getAttribute('color') as THREE.BufferAttribute;
+
+      if (!posAttr) {
+        particleGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        particleGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      } else {
+        (posAttr.array as Float32Array).set(positions);
+        posAttr.needsUpdate = true;
+        if (colAttr) {
+          (colAttr.array as Float32Array).set(colors);
+          colAttr.needsUpdate = true;
+        }
+      }
     }
   });
 
@@ -277,7 +401,6 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
           >
             <boxGeometry args={[BLOCK_SIZE * 0.98, BLOCK_SIZE * 0.98, BLOCK_SIZE * 0.98]} />
             <meshStandardMaterial
-              vertexColors
               roughness={0.85}
               metalness={info.emissive ? 0.2 : 0}
               emissive={info.emissive ? new THREE.Color(info.emissive) : undefined}
@@ -286,48 +409,24 @@ function BuildBlocks({ plan }: { plan: BuildPlan }) {
           </instancedMesh>
         );
       })}
+
+      {/* Assembly impact particles */}
+      <points>
+        <bufferGeometry ref={particleGeoRef} />
+        <pointsMaterial
+          size={0.15}
+          vertexColors
+          transparent
+          opacity={0.8}
+          sizeAttenuation
+          depthWrite={false}
+        />
+      </points>
     </group>
   );
 }
 
-/* ─── Assembly Particles ─── */
-function AssemblyParticles() {
-  const { phase } = useStore();
-  const pointsRef = useRef<THREE.Points>(null);
-  const geoRef = useRef<THREE.BufferGeometry>(null);
 
-  const PARTICLE_COUNT = 500;
-
-  const buffers = useMemo(() => {
-    const positions = new Float32Array(PARTICLE_COUNT * 3);
-    const colors = new Float32Array(PARTICLE_COUNT * 3);
-    // Initialize all below view
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
-      positions[i * 3 + 1] = -100;
-    }
-    return { positions, colors };
-  }, []);
-
-  useEffect(() => {
-    if (!geoRef.current) return;
-    geoRef.current.setAttribute('position', new THREE.Float32BufferAttribute(buffers.positions, 3));
-    geoRef.current.setAttribute('color', new THREE.Float32BufferAttribute(buffers.colors, 3));
-  }, [buffers]);
-
-  return (
-    <points ref={pointsRef}>
-      <bufferGeometry ref={geoRef} />
-      <pointsMaterial
-        size={0.15}
-        vertexColors
-        transparent
-        opacity={0.8}
-        sizeAttenuation
-        depthWrite={false}
-      />
-    </points>
-  );
-}
 
 /* ─── Ambient Dust Particles ─── */
 function AmbientParticles() {
@@ -664,7 +763,6 @@ export default function Scene3D() {
 
         {/* Particles */}
         <AmbientParticles />
-        {phase === 'assembling' && <AssemblyParticles />}
 
         {/* Camera */}
         <CameraController />

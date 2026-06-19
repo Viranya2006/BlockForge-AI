@@ -273,6 +273,7 @@ html, body {
   z-index: var(--z-overlay);
   text-align: center;
   padding: var(--space-xl);
+  pointer-events: none;
 }
 
 .landing-logo {
@@ -284,6 +285,7 @@ html, body {
     0 0 80px rgba(124, 58, 237, 0.15);
   margin-bottom: var(--space-md);
   animation: logoGlow 3s ease-in-out infinite alternate;
+  pointer-events: none;
 }
 
 .landing-tagline {
@@ -292,12 +294,14 @@ html, body {
   margin-bottom: var(--space-2xl);
   letter-spacing: 0.02em;
   animation: fadeUp 0.8s var(--ease-out-expo) 0.5s both;
+  pointer-events: none;
 }
 
 .landing-cta {
   font-size: 1.125rem;
   padding: var(--space-md) var(--space-2xl);
   animation: fadeUp 0.6s var(--ease-out-expo) 1s both;
+  pointer-events: auto;
 }
 
 .landing-cta .cta-arrow {
@@ -463,10 +467,16 @@ html, body {
   justify-content: space-between;
   align-items: flex-start;
   animation: fadeIn 0.4s var(--ease-out-expo);
+  pointer-events: none;
 }
 
 .build-info {
   padding: var(--space-md) var(--space-lg);
+  pointer-events: auto;
+}
+
+.build-hud .btn-ghost {
+  pointer-events: auto;
 }
 
 .build-name {
@@ -511,6 +521,7 @@ html, body {
   justify-content: space-between;
   padding: var(--space-lg);
   animation: fadeIn 0.5s var(--ease-out-expo);
+  pointer-events: none;
 }
 
 .explore-top {
@@ -521,6 +532,7 @@ html, body {
 .explore-info-card {
   padding: var(--space-md) var(--space-lg);
   text-align: right;
+  pointer-events: auto;
 }
 
 .explore-info-card h3 {
@@ -593,6 +605,7 @@ html, body {
 .action-bar {
   display: flex;
   gap: var(--space-sm);
+  pointer-events: auto;
 }
 
 .action-btn {
