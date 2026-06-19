@@ -7,28 +7,28 @@
 /* ---- CSS Variables ---- */
 :root {
   /* Backgrounds */
-  --bg-primary: #0a0a12;
-  --bg-secondary: #12122a;
-  --bg-tertiary: #1a1a3e;
+  --bg-primary: #0a0a0f;
+  --bg-secondary: #18181b;
+  --bg-tertiary: #27272a;
 
   /* Surfaces */
-  --surface-glass: rgba(255, 255, 255, 0.04);
-  --surface-glass-hover: rgba(255, 255, 255, 0.07);
-  --surface-glass-border: rgba(255, 255, 255, 0.08);
+  --surface-glass: rgba(24, 24, 27, 0.75);
+  --surface-glass-hover: rgba(39, 39, 42, 0.85);
+  --surface-glass-border: rgba(251, 191, 36, 0.25);
 
   /* Accent Colors */
-  --accent-primary: #7c3aed;
-  --accent-primary-light: #a78bfa;
-  --accent-primary-glow: rgba(124, 58, 237, 0.35);
-  --accent-secondary: #06b6d4;
+  --accent-primary: #fbbf24; /* Minecraft Gold */
+  --accent-primary-light: #fcd34d; /* Lighter gold */
+  --accent-primary-glow: rgba(251, 191, 36, 0.25);
+  --accent-secondary: #38bdf8; /* Diamond Cyan */
   --accent-warm: #f59e0b;
   --accent-success: #10b981;
   --accent-danger: #ef4444;
 
   /* Text */
-  --text-primary: #f0f0f5;
-  --text-secondary: #9ca3af;
-  --text-muted: #6b7280;
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
   --text-accent: var(--accent-primary-light);
 
   /* Typography */
@@ -62,10 +62,10 @@
   --radius-full: 9999px;
 
   /* Gradients */
-  --gradient-hero: linear-gradient(135deg, #0a0a12 0%, #1a0a2e 50%, #0a1a2e 100%);
-  --gradient-button: linear-gradient(135deg, #7c3aed 0%, #a855f7 100%);
-  --gradient-button-hover: linear-gradient(135deg, #6d28d9 0%, #9333ea 100%);
-  --gradient-glow: radial-gradient(circle, rgba(124, 58, 237, 0.12) 0%, transparent 70%);
+  --gradient-hero: linear-gradient(135deg, #0a0a0f 0%, #1a150c 50%, #0a0c0f 100%);
+  --gradient-button: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
+  --gradient-button-hover: linear-gradient(135deg, #fcd34d 0%, #b45309 100%);
+  --gradient-glow: radial-gradient(circle, rgba(251, 191, 36, 0.15) 0%, transparent 70%);
 
   /* Easing */
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
@@ -215,13 +215,13 @@ html, body {
 /* ---- Input ---- */
 .input-field {
   width: 100%;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(10, 10, 15, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: var(--radius-md);
   color: var(--text-primary);
   font-family: var(--font-body);
   font-size: 1.125rem;
-  padding: var(--space-lg);
+  padding: var(--space-md) var(--space-lg);
   resize: none;
   transition: border-color 0.2s ease, box-shadow 0.3s ease;
   outline: none;
@@ -233,7 +233,7 @@ html, body {
 
 .input-field:focus {
   border-color: var(--accent-primary);
-  box-shadow: 0 0 0 3px var(--accent-primary-glow), 0 0 30px rgba(124, 58, 237, 0.1);
+  box-shadow: 0 0 0 3px var(--accent-primary-glow), 0 0 30px rgba(251, 191, 36, 0.1);
 }
 
 /* ---- Chips ---- */
@@ -241,12 +241,12 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
-  background: var(--surface-glass);
+  background: rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(10px);
-  border: 1px solid var(--surface-glass-border);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--radius-full);
   padding: var(--space-sm) var(--space-md);
-  color: var(--text-secondary);
+  color: var(--text-primary);
   font-size: var(--text-small);
   cursor: pointer;
   transition: all 0.2s var(--ease-out-expo);
@@ -255,9 +255,9 @@ html, body {
 }
 
 .chip:hover {
-  background: rgba(124, 58, 237, 0.12);
+  background: rgba(251, 191, 36, 0.15);
   border-color: var(--accent-primary);
-  color: var(--text-primary);
+  color: var(--accent-primary);
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0,0,0,0.3);
 }
@@ -279,18 +279,23 @@ html, body {
 .landing-logo {
   font-family: var(--font-display);
   font-size: var(--text-hero);
-  color: var(--text-primary);
+  color: #ffffff;
   text-shadow:
-    0 0 40px var(--accent-primary-glow),
-    0 0 80px rgba(124, 58, 237, 0.15);
+    3px 3px 0px #78350f,
+    5px 5px 0px #000000;
   margin-bottom: var(--space-md);
-  animation: logoGlow 3s ease-in-out infinite alternate;
+  letter-spacing: 4px;
+  animation: float 4s ease-in-out infinite;
   pointer-events: none;
 }
 
 .landing-tagline {
   font-size: clamp(0.9rem, 2vw, 1.25rem);
-  color: var(--text-secondary);
+  color: #ffffff;
+  font-weight: 500;
+  text-shadow:
+    1px 1px 3px rgba(0, 0, 0, 0.8),
+    0px 0px 8px rgba(0, 0, 0, 0.9);
   margin-bottom: var(--space-2xl);
   letter-spacing: 0.02em;
   animation: fadeUp 0.8s var(--ease-out-expo) 0.5s both;
@@ -333,11 +338,12 @@ html, body {
 
 .prompt-card h2 {
   font-family: var(--font-display);
-  font-size: var(--text-xs);
-  color: var(--accent-primary-light);
-  letter-spacing: 0.1em;
+  font-size: 0.95rem;
+  color: var(--accent-primary);
+  letter-spacing: 0.05em;
   margin-bottom: var(--space-lg);
   text-transform: uppercase;
+  text-shadow: 1px 1px 0px #000000;
 }
 
 .prompt-textarea {
@@ -365,7 +371,7 @@ html, body {
 .selector-group label {
   display: block;
   font-size: var(--text-xs);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   margin-bottom: var(--space-xs);
@@ -373,8 +379,8 @@ html, body {
 
 .selector-group select {
   width: 100%;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--surface-glass-border);
+  background: rgba(15, 15, 20, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: var(--radius-md);
   color: var(--text-primary);
   font-family: var(--font-body);
@@ -382,7 +388,11 @@ html, body {
   padding: var(--space-sm) var(--space-md);
   cursor: pointer;
   outline: none;
-  appearance: none;
+}
+
+.selector-group select option {
+  background: #18181b;
+  color: #ffffff;
 }
 
 .selector-group select:focus {
