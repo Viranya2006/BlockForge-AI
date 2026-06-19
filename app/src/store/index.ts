@@ -4,7 +4,7 @@
 
 import { create } from 'zustand';
 import type { AppPhase, BuildPlan, BuildStyle, BuildSize, CameraMode } from '@/lib/types';
-import { generateCastle } from '@/lib/templates';
+
 
 interface AppState {
   // ── Phase ──
@@ -67,7 +67,7 @@ export const useStore = create<AppState>((set, get) => ({
   isGenerating: false,
   generationProgress: 0,
   statusMessage: '',
-  buildPlan: generateCastle(),
+  buildPlan: null,
   error: null,
   setGenerating: (isGenerating) => set({ isGenerating }),
   setGenerationProgress: (progress) => set({ generationProgress: progress }),
@@ -169,7 +169,7 @@ export const useStore = create<AppState>((set, get) => ({
   reset: () => set({
     phase: 'prompting',
     promptText: '',
-    buildPlan: generateCastle(),
+    buildPlan: null,
     error: null,
     isGenerating: false,
     generationProgress: 0,
